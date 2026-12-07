@@ -107,6 +107,19 @@ def test_scatter_conserves_loads_and_targets_nearest_point():
     assert moved[0, 2] == -5.0 and moved[1, 0] == 2.0 and not moved[2].any()
 
 
+def test_masked_nearest_sampling_stays_inside_the_region():
+    grid = np.zeros((2, 4, 4, 4), dtype=np.float32)
+    grid[0, 1:3, 1:3, 1:3] = 1.0  # region flag
+    grid[1, 1:3, 1:3, 1:3] = np.arange(8.0).reshape(2, 2, 2)
+    region = grid[0] > 0
+    point = np.array([[0.4, 1.0, 2.0]], dtype=np.float32)  # nearest voxel overall is (0, 1, 2), outside the region
+    assert sample_grid_channels(grid, point, order=0)[0, 0] == 0.0
+    inside = sample_grid_channels(grid, point, order=0, mask=region)
+    np.testing.assert_array_equal(inside, grid[:, 1, 1, 2][None])
+    with pytest.raises(ValueError):
+        sample_grid_channels(grid, point, order=1, mask=region)
+
+
 def test_subsample_keeps_flagged_points():
     samples = make_attributed_points(np.random.rand(50, 3), np.arange(50.0))
     keep = np.zeros(50, dtype=bool)

@@ -80,15 +80,35 @@ def sample_grid_channels(
     spacing: Optional[Iterable[float]] = None,
     order: int = 1,
     mode: str = "nearest",
+    mask: Optional[Any] = None,
 ) -> np.ndarray:
     """Interpolate every channel of a ``[C, D, H, W]`` grid at points; returns ``[N, C]``.
 
     ``order=0`` takes the nearest voxel, ``order=1`` interpolates trilinearly.
     Interpolation is right for smooth fields; use :func:`scatter_grid_channels_to_points`
     for point quantities such as loads, which interpolation would smear or miss.
+
+    With ``mask`` (``order=0`` only), each point takes the nearest voxel *inside*
+    the mask. Use it for points on a region's boundary surface, whose nearest voxel
+    may lie just outside the region.
     """
 
     grid = as_channel_grid(channels)
+    if mask is not None:
+        if order != 0:
+            raise ValueError("mask is only supported with order=0 (nearest voxel).")
+        voxel_mask = np.asarray(to_numpy(mask)).squeeze().astype(bool)
+        if voxel_mask.shape != grid.shape[1:]:
+            raise ValueError(f"mask must have shape {grid.shape[1:]}; got {voxel_mask.shape}.")
+        voxel_indices = np.argwhere(voxel_mask)
+        if len(voxel_indices) == 0:
+            raise ValueError("mask selects no voxels.")
+        voxel_points = voxel_indices_to_coords(
+            voxel_indices.astype(np.float32), grid.shape[1:], coordinate_mode=coordinate_mode, spacing=spacing
+        )
+        _, nearest = cKDTree(voxel_points).query(np.asarray(points, dtype=np.float32).reshape(-1, 3))
+        chosen = voxel_indices[nearest]
+        return grid[:, chosen[:, 0], chosen[:, 1], chosen[:, 2]].T.astype(np.float32, copy=False)
     indices = coords_to_voxel_indices(points, grid.shape[1:], coordinate_mode=coordinate_mode, spacing=spacing)
     coordinates = [indices[:, 0], indices[:, 1], indices[:, 2]]
     columns = [map_coordinates(channel, coordinates, order=order, mode=mode) for channel in grid]
